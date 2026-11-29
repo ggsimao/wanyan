@@ -7,7 +7,8 @@
 #include "components/behaviours/picker.h"
 #include "components/behaviours/rock_drift.h"
 #include "components/behaviours/season_cycle.h"
-#include "components/behaviours/sky_light_cycle.h"
+#include "components/behaviours/sky_light.h"
+#include "components/behaviours/sky_rotation_cycle.h"
 #include "components/mesh_renderer.h"
 
 #include "drawables/basic_mesh.h"
@@ -119,12 +120,21 @@ namespace {
         asset("resources/textures/skybox/back.jpg"),
     };
 
+    const CubeMapPaths STARRYSKYBOX_FACES = {
+        asset("resources/textures/starrysky/right.png"),
+        asset("resources/textures/starrysky/left.png"),
+        asset("resources/textures/starrysky/top.png"),
+        asset("resources/textures/starrysky/bottom.png"),
+        asset("resources/textures/starrysky/front.png"),
+        asset("resources/textures/starrysky/back.png"),
+    };
+
     TexturePtr texture(TextureType type, const char* path, GLenum wrapping) {
         return std::make_shared<const Texture2D>(type, asset(path), wrapping);
     }
 
-    Skybox buildSkybox() {
-        CubeMap cubeMap(TextureType::DIFFUSE, SKYBOX_FACES, GL_CLAMP_TO_EDGE);
+    Skybox buildSkybox(const CubeMapPaths paths) {
+        CubeMap cubeMap(TextureType::DIFFUSE, paths, GL_CLAMP_TO_EDGE);
         {
             CubeMapBinding binding(cubeMap);
             // Mipmapped minification relies on CubeMap::load generating the
@@ -178,7 +188,6 @@ DemoShaders loadDemoShaders(const GpuFeatures& gpuFeatures) {
 }
 
 std::vector<EntityHandle> buildDemoScene(Scene& scene) {
-    scene.ambient = {0.02, 0.02, 0.02};
     scene.time = Time(48000, 8);
 
     std::vector<EntityHandle> entities;
@@ -270,13 +279,32 @@ std::vector<EntityHandle> buildDemoScene(Scene& scene) {
 
     /// Sun
 
+    EntityHandle baseSky =
+        scene.create({.name = "Base sky",
+                      .sky = Sky{.skybox = std::make_shared<const Skybox>(
+                                     buildSkybox(SKYBOX_FACES)),
+                                 .intensity = 10.0f,
+                                 .tint = {1.0f, 1.0f, 1.0f},
+                                 .ambient = {0.02, 0.02, 0.02}}});
+
+    entities.push_back(baseSky);
+
     EntityHandle skyPivot = scene.create({.name = "Sky pivot"});
     scene.get(skyPivot)->getTransform().setRotation(
         glm::angleAxis(glm::radians(LATITUTE_DEG) - glm::half_pi<float>(),
                        glm::vec3(1, 0, 0)),
         Space::Local);
+    EntityHandle hour =
+        scene.create({.name = "Hour",
+                      .parent = skyPivot,
+                      .sky = Sky{.skybox = std::make_shared<const Skybox>(
+                                     buildSkybox(STARRYSKYBOX_FACES)),
+                                 .intensity = 0.05f,
+                                 .tint = {1.0f, 1.0f, 1.0f},
+                                 .ambient = {0.01, 0.01, 0.01}},
+                      .behaviours = {SkyRotationCycle(1.0f)}});
     EntityHandle season = scene.create(
-        {.name = "Season", .parent = skyPivot, .behaviours = {SeasonCycle()}});
+        {.name = "Season", .parent = hour, .behaviours = {SeasonCycle()}});
     EntityHandle sun =
         scene.create({.name = "Sun",
                       .parent = season,
@@ -286,9 +314,10 @@ std::vector<EntityHandle> buildDemoScene(Scene& scene) {
                                      .on = true,
                                      .kind = DirectionalLight{},
                                      .castsShadows = true},
-                      .behaviours = {SkyLightCycle(1.0f, 50.0f)}});
+                      .behaviours = {SkyLight(50.0f, 10.0f, baseSky)}});
 
     entities.push_back(skyPivot);
+    entities.push_back(hour);
     entities.push_back(season);
     entities.push_back(sun);
 
@@ -414,8 +443,6 @@ std::vector<EntityHandle> buildDemoScene(Scene& scene) {
                             .heightScale = 0.02f,
                             .clipParallaxEdges = true,
                         })))}}}));
-
-    scene.skyboxes.push_back(buildSkybox());
 
     return entities;
 }

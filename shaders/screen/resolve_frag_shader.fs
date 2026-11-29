@@ -41,14 +41,7 @@ void main() {
     ivec2 tex_size = textureSize(screenTexture);
     ivec2 center = ivec2(texCoords * tex_size);
     vec3 pixelColor = vec3(0);
-    if (applyFilter && applyMSAA) {
-        pixelColor = applySampling(tex_size, center, sampleCount, true);
-    } else if (applyFilter && !applyMSAA) {
-        pixelColor = applySampling(tex_size, center, 1, true);
-    } else if (applyMSAA) {
-        pixelColor = applySampling(tex_size, center, sampleCount, false);
-    } else {
-        pixelColor = applySampling(tex_size, center, 1, false);
-    }
-    fragColor = vec4(pixelColor, 1.0);
+    int samples = applyMSAA ? sampleCount : 1;
+    pixelColor = applySampling(tex_size, center, samples, applyFilter);
+    fragColor = vec4(max(pixelColor, 0.0), 1.0);
 }

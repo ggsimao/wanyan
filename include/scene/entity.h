@@ -4,6 +4,7 @@
 #include "components/camera.h"
 #include "components/lighting.h"
 #include "components/mesh_renderer.h"
+#include "components/sky.h"
 #include "components/transform.h"
 #include "scene/entity_handle.h"
 
@@ -36,6 +37,7 @@ struct EntityDescription {
     std::optional<MeshRenderer> meshRenderer = {};
     std::optional<Camera> camera = {};
     std::optional<Light> light = {};
+    std::optional<Sky> sky = {};
     std::vector<Behaviour> behaviours = {};
     // the light and the camera join when they exist
 };
@@ -53,6 +55,7 @@ class Entity {
     MeshRenderer* getMeshRenderer();
     Camera* getCamera();
     Light* getLight();
+    Sky* getSky();
     std::vector<Behaviour>* getBehaviours();
 
     const Entity* getParent() const;
@@ -63,6 +66,7 @@ class Entity {
     const MeshRenderer* getMeshRenderer() const;
     const Camera* getCamera() const;
     const Light* getLight() const;
+    const Sky* getSky() const;
     const std::string getName() const;
     const std::vector<Behaviour>* getBehaviours() const;
 
@@ -130,6 +134,7 @@ class Entity {
     std::optional<MeshRenderer> _meshRenderer;
     std::optional<Camera> _camera;
     std::optional<Light> _light;
+    std::optional<Sky> _sky;
     std::vector<Behaviour> _behaviours;
     bool _activeSelf = true, _activeInHierarchy = true, _started = false;
 };

@@ -11,5 +11,5 @@ layout(std140, binding = 0) uniform Matrices {
 
 void main() {
     texCoords = aPos;
-    gl_Position = (projViewMat * vec4(aPos, 1.0)).xyww;
+    gl_Position = (projViewMat * modelMat * vec4(aPos, 1.0)).xyww;
 }

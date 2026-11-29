@@ -32,6 +32,8 @@ Camera* Entity::getCamera() { return _camera ? &*_camera : nullptr; }
 
 Light* Entity::getLight() { return _light ? &*_light : nullptr; }
 
+Sky* Entity::getSky() { return _sky ? &*_sky : nullptr; }
+
 std::vector<Behaviour>* Entity::getBehaviours() { return &_behaviours; }
 
 const Entity* Entity::getParent() const { return _parent; }
@@ -56,6 +58,8 @@ const Camera* Entity::getCamera() const {
 }
 
 const Light* Entity::getLight() const { return _light ? &*_light : nullptr; }
+
+const Sky* Entity::getSky() const { return _sky ? &*_sky : nullptr; }
 
 const std::string Entity::getName() const { return _name; }
 
@@ -90,7 +94,8 @@ Entity::Entity(Scene& scene, EntityHandle handle, EntityDescription desc)
       _transform(desc.pos, desc.rot, desc.scale),
       _meshRenderer(std::move(desc.meshRenderer)),
       _camera(std::move(desc.camera)), _light(std::move(desc.light)),
-      _behaviours(std::move(desc.behaviours)), _activeSelf(desc.active) {
+      _sky(std::move(desc.sky)), _behaviours(std::move(desc.behaviours)),
+      _activeSelf(desc.active) {
     setParent(desc.parent);
     refreshActive();
     for (Behaviour& behaviour : _behaviours) {

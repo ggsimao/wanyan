@@ -27,7 +27,7 @@ namespace {
     constexpr int WINDOW_WIDTH = 600;
     constexpr int WINDOW_HEIGHT = 600;
 
-    const glm::vec4 CLEAR_COLOR(0.1f, 0.1f, 0.1f, 1.0f);
+    const glm::vec4 CLEAR_COLOR(0.0f, 0.0f, 0.0f, 1.0f);
 
     // The shaders declare the Matrices block with layout(binding = 0).
     constexpr GLuint MATRICES_BINDING = 0;
@@ -74,7 +74,7 @@ int main(int argc, char** argv) {
         UniformBuffer matrices(MATRICES_BINDING);
         matrices.bindBase();  // once: the attachment persists
 
-        Scene scene({});
+        Scene scene;
         auto entities = buildDemoScene(scene);
 
         SceneRenderer renderer(shaders.forRenderer(), matrices);
