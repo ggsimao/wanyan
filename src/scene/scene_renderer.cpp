@@ -1,5 +1,6 @@
 #include "scene/scene_renderer.h"
 
+#include "components/lighting.h"
 #include "data/instance_buffer.h"
 #include "data/point_shadow_frame_buffer.h"
 #include "data/shadow_frame_buffer.h"
@@ -33,6 +34,7 @@ namespace {
     constexpr float CAMERA_NEAR_PLANE = 0.1f;
     constexpr float CAMERA_FAR_PLANE = 100.0f;
     constexpr float SUN_DISTANCE = 20.0f;
+    constexpr float SUN_SIDE_HALF = 10.0f;
     constexpr float ASPECT_RATIO =
         1.0f;  // as in the Rust version, until window resizing
     constexpr size_t FACES = 6;
@@ -61,9 +63,9 @@ namespace {
             -glm::normalize(entity->getTransform().getRot() *
                             glm::vec3(0.0f, 0.0f, -1.0f)) *
             SUN_DISTANCE;
-        return {
-            glm::ortho(-10.0f, 10.0f, -10.0f, 10.0f, 0.0f, 2.0f * SUN_DISTANCE),
-            glm::lookAt(position, glm::vec3(0.0f), WORLD_UP)};
+        return {glm::ortho(-SUN_SIDE_HALF, SUN_SIDE_HALF, -SUN_SIDE_HALF,
+                           SUN_SIDE_HALF, 0.0f, 2.0f * SUN_DISTANCE),
+                glm::lookAt(position, glm::vec3(0.0f), WORLD_UP)};
     }
 
     LightSpace spotlightSpace(const Entity* entity, glm::vec3 dir,
@@ -231,10 +233,10 @@ void SceneRenderer::compose(const Scene& scene, EntityHandle activeCamera) {
     // The skybox follows the camera's rotation but not its position.
     glm::mat4 skybox_view = glm::mat4(glm::mat3(cam_lookat));
     _ubo.setProjViewMat(proj * skybox_view);
-    drawSkyboxes(scene, units);
+    drawSkyboxes(units);
 
     _ubo.setProjViewMat(proj * cam_lookat);
-    drawObjects({.camera = camera, .ambientColor = scene.ambient}, units);
+    drawObjects({.camera = camera, .ambientColor = _frameData.ambient}, units);
 }
 
 void SceneRenderer::updateFrameData(const Scene& scene) {
@@ -244,27 +246,16 @@ void SceneRenderer::updateFrameData(const Scene& scene) {
     std::erase_if(_dirShadowMaps, destroyed);
     std::erase_if(_spotShadowMaps, destroyed);
     std::erase_if(_pointShadowMaps, destroyed);
-    for (auto& [mesh, batch] : _frameData.opaque) {
-        batch.instances.clear();
-    }
-    for (auto& [mesh, batch] : _frameData.shadowCasters) {
-        batch.instances.clear();
-        for (auto& [fixture, instance] : batch.shadowFixtureInstances) {
-            instance = -1;
-        }
-    }
-    _frameData.transparent.clear();
-    _frameData.outlined.clear();
-    _frameData.dirLights.clear();
-    _frameData.spotLights.clear();
-    _frameData.pointLights.clear();
+    _frameData.clear();
     auto gatherObjects = [&](const Entity& entity) {
-        const Light* light = entity.getLight();
         EntityHandle handle = entity.getHandle();
+        const Transform& transform = entity.getTransform();
+        glm::vec3 pos = transform.getPos();
+        glm::quat rot = transform.getRot();
+
+        const Light* light = entity.getLight();
         if (light && light->on) {
-            const Transform& transform = entity.getTransform();
-            glm::vec3 pos = transform.getPos();
-            glm::vec3 dir = transform.getRot() * glm::vec3(0.0f, 0.0f, -1.0f);
+            glm::vec3 dir = rot * glm::vec3(0.0f, 0.0f, -1.0f);
             if (std::holds_alternative<PointLight>(light->kind)) {
                 if (_frameData.pointLights.size() < MAX_POINT) {
                     _frameData.pointLights.emplace_back(
@@ -289,6 +280,13 @@ void SceneRenderer::updateFrameData(const Scene& scene) {
                 _spotShadowMaps.try_emplace(handle, SHADOW_RESOLUTION,
                                             SHADOW_RESOLUTION);
             }
+        }
+        const Sky* sky = entity.getSky();
+        if (sky) {
+            if (sky->skybox && sky->intensity > 0.0f)
+                _frameData.skies.emplace_back(&entity, sky,
+                                              glm::mat3_cast(rot));
+            _frameData.ambient += sky->ambient;
         }
         const MeshRenderer* renderer = entity.getMeshRenderer();
         if (!renderer) {
@@ -331,11 +329,14 @@ void SceneRenderer::setLightingUniforms(const ShaderProgramBinding& shader,
         if (dirCount >= MAX_DIR)
             return;
         UniformName dirLight("dirLights[{}]", dirCount);
-        shader.setDirectionalLightData(dirLight.view(),
-                                       {.light = gathered.light,
-                                        .dir = gathered.direction,
-                                        .space = gathered.lightSpace});
-        UniformName dirLightShadowMap("dirLights[{}].shadow_map", dirCount);
+        shader.setDirectionalLightData(
+            dirLight.view(),
+            {.light = gathered.light,
+             .dir = gathered.direction,
+             .space = gathered.lightSpace,
+             .texelWorld = 2.0f * SUN_SIDE_HALF / SHADOW_RESOLUTION,
+             .depthRange = 2.0f * SUN_DISTANCE});
+        UniformName dirLightShadowMap("dirLights[{}].shadowMap", dirCount);
         if (!gathered.light->castsShadows) {
             shader.setTexture(dirLightShadowMap.view(), shadows.dummyShadow, 0);
         } else {
@@ -357,7 +358,7 @@ void SceneRenderer::setLightingUniforms(const ShaderProgramBinding& shader,
                                     .farPlane = CAMERA_FAR_PLANE,
                                     .space = gathered.lightSpace,
                                 });
-        UniformName spotLightShadowMap("spotlights[{}].shadow_map", spotCount);
+        UniformName spotLightShadowMap("spotlights[{}].shadowMap", spotCount);
         if (!gathered.light->castsShadows) {
             shader.setTexture(spotLightShadowMap.view(), shadows.dummyShadow,
                               0);
@@ -376,7 +377,7 @@ void SceneRenderer::setLightingUniforms(const ShaderProgramBinding& shader,
                                   .pos = gathered.position,
                                   .nearPlane = LAMP_NEAR_PLANE,
                                   .farPlane = LAMP_FAR_PLANE});
-        UniformName pointLightShadowMap("pointLights[{}].shadow_map",
+        UniformName pointLightShadowMap("pointLights[{}].shadowMap",
                                         pointCount);
         if (!gathered.light->castsShadows) {
             shader.setTexture(pointLightShadowMap.view(),
@@ -406,15 +407,15 @@ void SceneRenderer::setLightingUniforms(const ShaderProgramBinding& shader,
     // type; otherwise a slot left on another type's unit makes every draw
     // fail.
     for (GLuint i = dirCount; i < MAX_DIR; ++i) {
-        UniformName slot("dirLights[{}].shadow_map", i);
+        UniformName slot("dirLights[{}].shadowMap", i);
         shader.setTexture(slot.view(), shadows.dummyShadow, 0);
     }
     for (GLuint i = spotCount; i < MAX_SPOT; ++i) {
-        UniformName slot("spotlights[{}].shadow_map", i);
+        UniformName slot("spotlights[{}].shadowMap", i);
         shader.setTexture(slot.view(), shadows.dummyShadow, 0);
     }
     for (GLuint i = pointCount; i < MAX_POINT; ++i) {
-        UniformName slot("pointLights[{}].shadow_map", i);
+        UniformName slot("pointLights[{}].shadowMap", i);
         shader.setTexture(slot.view(), shadows.dummyPointShadow, 0);
     }
     shader.setInt("loadedDir", dirCount);
@@ -434,17 +435,25 @@ void SceneRenderer::bindIdentityInstance(const BasicMesh& part) const {
     part.bindInstanceBuffer(buffer);
 }
 
-void SceneRenderer::drawSkyboxes(const Scene& scene,
-                                 TextureUnits& units) const {
+void SceneRenderer::drawSkyboxes(TextureUnits& units) const {
     // Seen from inside (no culling), drawn at maximum depth (LEQUAL), and
-    // kept out of the stencil buffer.
+    // kept out of the stencil buffer. The skies add up: each one adds its
+    // radiance to what's already there, so their order doesn't matter and a
+    // sky with no intensity contributes nothing. They don't write depth: the
+    // objects drawn afterwards cover them anyway.
     render_state::Capability noStencil(GL_STENCIL_TEST, false);
     render_state::Capability noCulling(GL_CULL_FACE, false);
+    render_state::Capability blending(GL_BLEND, true);
+    render_state::BlendFunc additive(GL_ONE, GL_ONE);
     render_state::DepthFunc depthLequal(GL_LEQUAL);
+    render_state::DepthMask noDepthWrites(false);
 
     ShaderProgramBinding shader(_shaders.skybox);
-    for (const Skybox& skybox : scene.skyboxes) {
-        skybox.draw(shader, units);
+    for (const GatheredSky& g : _frameData.skies) {
+        _ubo.setModelMat(glm::mat4(g.rotation));
+        shader.setFloat("intensity", g.sky->intensity);
+        shader.setVec3("tint", g.sky->tint);
+        g.sky->skybox->draw(shader, units);
     }
 }
 

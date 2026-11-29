@@ -69,7 +69,7 @@ class SceneRenderer {
 
     void bindIdentityInstance(const BasicMesh& part) const;
 
-    void drawSkyboxes(const Scene& scene, TextureUnits& units) const;
+    void drawSkyboxes(TextureUnits& units) const;
     void drawObjects(const SceneParameters& parameters,
                      TextureUnits& units) const;
     void drawShadowCasters(const ShaderProgramBinding& shader,

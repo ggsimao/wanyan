@@ -9,9 +9,6 @@ Scene::~Scene() {
     }
 }
 
-Scene::Scene(std::vector<Skybox> skyboxes, glm::vec3 ambient)
-    : skyboxes(std::move(skyboxes)), ambient(ambient) {}
-
 void Scene::update(const FrameContext& context) {
     for (auto toStart : _toStart) {
         if (toStart.isNull()) {

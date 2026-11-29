@@ -101,6 +101,12 @@ void Texture2D::load(const std::filesystem::path& path) {
     tex.generateMipmap();
 }
 
+void Texture2D::createTexture(GLsizei width, GLsizei height) {
+    Texture2DBinding tex(*this);
+    tex.image(this->internalFormat(), width, height, GL_RGBA, GL_UNSIGNED_BYTE,
+              NULL);
+}
+
 Texture2D Texture2D::fromColor(TextureType type, const glm::vec3& color) {
     Texture2D texture(type);
     const unsigned char data[4] = {
@@ -126,7 +132,7 @@ TexturePtr Texture2D::empty() {
         return existing;
     }
 
-    Texture2D texture(TextureType::ATTACHMENT);
+    Texture2D texture(TextureType::LDR_ATTACHMENT);
     {
         Texture2DBinding tex(texture);
         tex.image(texture.internalFormat(), 1, 1, GL_RGBA, GL_UNSIGNED_BYTE,
@@ -184,12 +190,16 @@ GLenum Texture2D::internalFormat() const {
                                      // linear
         case TextureType::SPECULAR:
             return GL_RGBA8;  // data: read as-is
-        case TextureType::ATTACHMENT:
+        case TextureType::LDR_ATTACHMENT:
             return GL_RGBA8;
+        case TextureType::HDR_ATTACHMENT:
+            return GL_RGBA16F;
         case TextureType::NORMAL:
             return GL_RGBA8;
         case TextureType::DEPTH:
             return GL_R8;
+        case TextureType::LUMINANCE:
+            return GL_R16F;
     }
     return GL_RGBA8;  // unreachable; keeps -Wreturn-type quiet
 }

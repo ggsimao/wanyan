@@ -6,6 +6,9 @@
 #include "components/behaviours/pickable.h"
 #include "components/behaviours/picker.h"
 #include "components/behaviours/rock_drift.h"
+#include "components/behaviours/season_cycle.h"
+#include "components/behaviours/sky_light.h"
+#include "components/behaviours/sky_rotation_cycle.h"
 #include "components/mesh_renderer.h"
 
 #include "drawables/basic_mesh.h"
@@ -14,6 +17,7 @@
 
 #include "random.h"
 
+#include "scene/entity_handle.h"
 #include "scene/layers.h"
 #include "shaders/shader_program.h"
 
@@ -54,8 +58,16 @@ namespace {
     constexpr const char* DEBUG_GEO_SHADER = "shaders/debug_geo_shader.gs";
     constexpr const char* DEBUG_FRAG_SHADER = "shaders/debug_frag_shader.fs";
     constexpr const char* BUFFER_FRAG_SHADER = "shaders/buffer_frag_shader.fs";
-    constexpr const char* SCREEN_VERT_SHADER = "shaders/screen_vert_shader.vs";
-    constexpr const char* SCREEN_FRAG_SHADER = "shaders/screen_frag_shader.fs";
+    constexpr const char* SCREEN_VERT_SHADER =
+        "shaders/screen/screen_vert_shader.vs";
+    constexpr const char* RESOLVE_FRAG_SHADER =
+        "shaders/screen/resolve_frag_shader.fs";
+    constexpr const char* LUMINANCE_FRAG_SHADER =
+        "shaders/screen/luminance_frag_shader.fs";
+    constexpr const char* TONEMAP_FRAG_SHADER =
+        "shaders/screen/tonemap_frag_shader.fs";
+    constexpr const char* PRESENT_FRAG_SHADER =
+        "shaders/screen/present_frag_shader.fs";
     constexpr const char* SKYBOX_VERT_SHADER = "shaders/skybox_vert_shader.vs";
     constexpr const char* SKYBOX_FRAG_SHADER = "shaders/skybox_frag_shader.fs";
     constexpr const char* SHADOW_VERT_SHADER = "shaders/shadow_vert_shader.vs";
@@ -88,6 +100,8 @@ namespace {
     constexpr const char* WHEATLEY_MODEL =
         "resources/models/wheatley/scene.gltf";
 
+    constexpr float LATITUTE_DEG = 23.5f;
+
     // Not used yet; kept for later. Commented out because unused constants
     // are a warning, and -Werror makes that an error.
     // constexpr const char* WALL_TEXTURE = "resources/textures/wall.jpg";
@@ -106,12 +120,21 @@ namespace {
         asset("resources/textures/skybox/back.jpg"),
     };
 
+    const CubeMapPaths STARRYSKYBOX_FACES = {
+        asset("resources/textures/starrysky/right.png"),
+        asset("resources/textures/starrysky/left.png"),
+        asset("resources/textures/starrysky/top.png"),
+        asset("resources/textures/starrysky/bottom.png"),
+        asset("resources/textures/starrysky/front.png"),
+        asset("resources/textures/starrysky/back.png"),
+    };
+
     TexturePtr texture(TextureType type, const char* path, GLenum wrapping) {
         return std::make_shared<const Texture2D>(type, asset(path), wrapping);
     }
 
-    Skybox buildSkybox() {
-        CubeMap cubeMap(TextureType::DIFFUSE, SKYBOX_FACES, GL_CLAMP_TO_EDGE);
+    Skybox buildSkybox(const CubeMapPaths paths) {
+        CubeMap cubeMap(TextureType::DIFFUSE, paths, GL_CLAMP_TO_EDGE);
         {
             CubeMapBinding binding(cubeMap);
             // Mipmapped minification relies on CubeMap::load generating the
@@ -137,25 +160,35 @@ DemoShaders loadDemoShaders(const GpuFeatures& gpuFeatures) {
                   asset(POINTSHADOW_GEO_SHADER),
                   asset(POINTSHADOW_FRAG_SHADER));
     return {
-        ShaderProgram::fromFiles("Object", asset(REGULAR_VERT_SHADER),
-                                 asset(OBJECT_FRAG_SHADER)),
-        ShaderProgram::fromFiles("Debug", asset(DEBUG_VERT_SHADER),
-                                 asset(DEBUG_GEO_SHADER),
-                                 asset(DEBUG_FRAG_SHADER)),
-        ShaderProgram::fromFiles("Buffer", asset(REGULAR_VERT_SHADER),
-                                 asset(BUFFER_FRAG_SHADER)),
-        ShaderProgram::fromFiles("Screen", asset(SCREEN_VERT_SHADER),
-                                 asset(SCREEN_FRAG_SHADER)),
-        ShaderProgram::fromFiles("Skybox", asset(SKYBOX_VERT_SHADER),
-                                 asset(SKYBOX_FRAG_SHADER)),
-        ShaderProgram::fromFiles("Shadow", asset(SHADOW_VERT_SHADER),
-                                 asset(SHADOW_FRAG_SHADER)),
-        std::move(pointShadow),
+        .object = ShaderProgram::fromFiles("Object", asset(REGULAR_VERT_SHADER),
+                                           asset(OBJECT_FRAG_SHADER)),
+        .debug = ShaderProgram::fromFiles("Debug", asset(DEBUG_VERT_SHADER),
+                                          asset(DEBUG_GEO_SHADER),
+                                          asset(DEBUG_FRAG_SHADER)),
+        .outline = ShaderProgram::fromFiles(
+            "Buffer", asset(REGULAR_VERT_SHADER), asset(BUFFER_FRAG_SHADER)),
+        .skybox = ShaderProgram::fromFiles("Skybox", asset(SKYBOX_VERT_SHADER),
+                                           asset(SKYBOX_FRAG_SHADER)),
+        .shadow = ShaderProgram::fromFiles("Shadow", asset(SHADOW_VERT_SHADER),
+                                           asset(SHADOW_FRAG_SHADER)),
+        .screen = {.resolve = ShaderProgram::fromFiles(
+                       "Resolve", asset(SCREEN_VERT_SHADER),
+                       asset(RESOLVE_FRAG_SHADER)),
+                   .luminance = ShaderProgram::fromFiles(
+                       "Luminance", asset(SCREEN_VERT_SHADER),
+                       asset(LUMINANCE_FRAG_SHADER)),
+                   .tonemap = ShaderProgram::fromFiles(
+                       "Tone mapping", asset(SCREEN_VERT_SHADER),
+                       asset(TONEMAP_FRAG_SHADER)),
+                   .present = ShaderProgram::fromFiles(
+                       "Present", asset(SCREEN_VERT_SHADER),
+                       asset(PRESENT_FRAG_SHADER))},
+        .pointShadow = std::move(pointShadow),
     };
 }
 
 std::vector<EntityHandle> buildDemoScene(Scene& scene) {
-    scene.ambient = {0.02, 0.02, 0.02};
+    scene.time = Time(48000, 8);
 
     std::vector<EntityHandle> entities;
 
@@ -173,25 +206,28 @@ std::vector<EntityHandle> buildDemoScene(Scene& scene) {
 
     Model wheatley_model = Model(asset(WHEATLEY_MODEL));
 
+    Light flashlight =
+        Light{.color = white,
+              .intensity = 2.5f,
+              .on = false,
+              .kind = Spotlight{.attenuation = flashlightAttenuation,
+                                .innerCutoff = glm::radians(15.0f),
+                                .outerCutoff = glm::radians(20.0f)},
+              .castsShadows = true};
+
     auto camera = scene.create(
         {.name = "Camera",
          .pos = cameraPos,
          .rot = glm::quatLookAt(glm::normalize(-cameraPos),
                                 glm::vec3(0.0f, 1.0f, 0.0f)),
          .camera = Camera{.mask = layers::ALL & ~layers::PLAYER_1},
-         .light = Light{.color = white,
-                        .intensity = 0.7f,
-                        .on = false,
-                        .kind = Spotlight{.attenuation = flashlightAttenuation,
-                                          .innerCutoff = glm::radians(15.0f),
-                                          .outerCutoff = glm::radians(20.0f)},
-                        .castsShadows = true},
+         .light = flashlight,
          .behaviours = {FlyCamera{}, Flashlight{}, Picker{}, Pickable(0.15f)}});
     auto mirror_camera = scene.create({
         .name = "Mirror camera",
         .parent = camera,
         .rot = glm::quat(0.0f, 0.0f, 1.0f, 0.0f),
-        .camera = Camera{},
+        .camera = Camera{.mask = layers::ALL & ~layers::PLAYER_1},
     });
     auto player1 = scene.create({
         .name = "Camera model",
@@ -202,8 +238,8 @@ std::vector<EntityHandle> buildDemoScene(Scene& scene) {
                                      .layer = layers::PLAYER_1},
     });
 
-    entities.push_back((camera));
-    entities.push_back((mirror_camera));
+    entities.push_back(camera);
+    entities.push_back(mirror_camera);
     entities.push_back(player1);
     if (auto flashlight = scene.get(camera)->getLight()) {
         flashlight->fixture = player1;
@@ -219,13 +255,7 @@ std::vector<EntityHandle> buildDemoScene(Scene& scene) {
          .rot = glm::quatLookAt(glm::normalize(-camera2Pos),
                                 glm::vec3(0.0f, 1.0f, 0.0f)),
          .camera = Camera{.mask = layers::ALL & ~layers::PLAYER_2},
-         .light = Light{.color = white,
-                        .intensity = 0.7f,
-                        .on = false,
-                        .kind = Spotlight{.attenuation = flashlightAttenuation,
-                                          .innerCutoff = glm::radians(15.0f),
-                                          .outerCutoff = glm::radians(20.0f)},
-                        .castsShadows = true},
+         .light = flashlight,
          .behaviours = {FlyCamera{}, Flashlight{}, Picker{}, Pickable(0.15f)}});
     auto player2 = scene.create({
         .name = "Camera 2 model",
@@ -249,16 +279,47 @@ std::vector<EntityHandle> buildDemoScene(Scene& scene) {
 
     /// Sun
 
-    entities.push_back(scene.create(
-        {.name = "Sun",
-         .pos = glm::vec3(0.0f),
-         .rot = glm::quatLookAt(glm::normalize(glm::vec3(1.0f, -2.0f, 1.5f)),
-                                glm::vec3(0.0f, 1.0f, 0.0f)),
-         .light = Light{.color = white,
-                        .intensity = 1.0f,
-                        .on = true,
-                        .kind = DirectionalLight{},
-                        .castsShadows = true}}));
+    EntityHandle baseSky =
+        scene.create({.name = "Base sky",
+                      .sky = Sky{.skybox = std::make_shared<const Skybox>(
+                                     buildSkybox(SKYBOX_FACES)),
+                                 .intensity = 10.0f,
+                                 .tint = {1.0f, 1.0f, 1.0f},
+                                 .ambient = {0.02, 0.02, 0.02}}});
+
+    entities.push_back(baseSky);
+
+    EntityHandle skyPivot = scene.create({.name = "Sky pivot"});
+    scene.get(skyPivot)->getTransform().setRotation(
+        glm::angleAxis(glm::radians(LATITUTE_DEG) - glm::half_pi<float>(),
+                       glm::vec3(1, 0, 0)),
+        Space::Local);
+    EntityHandle hour =
+        scene.create({.name = "Hour",
+                      .parent = skyPivot,
+                      .sky = Sky{.skybox = std::make_shared<const Skybox>(
+                                     buildSkybox(STARRYSKYBOX_FACES)),
+                                 .intensity = 0.05f,
+                                 .tint = {1.0f, 1.0f, 1.0f},
+                                 .ambient = {0.01, 0.01, 0.01}},
+                      .behaviours = {SkyRotationCycle(1.0f)}});
+    EntityHandle season = scene.create(
+        {.name = "Season", .parent = hour, .behaviours = {SeasonCycle()}});
+    EntityHandle sun =
+        scene.create({.name = "Sun",
+                      .parent = season,
+                      .pos = glm::vec3(0.0f),
+                      .light = Light{.color = white,
+                                     .intensity = 0.0f,
+                                     .on = true,
+                                     .kind = DirectionalLight{},
+                                     .castsShadows = true},
+                      .behaviours = {SkyLight(50.0f, 10.0f, baseSky)}});
+
+    entities.push_back(skyPivot);
+    entities.push_back(hour);
+    entities.push_back(season);
+    entities.push_back(sun);
 
     /// Box
 
@@ -288,16 +349,18 @@ std::vector<EntityHandle> buildDemoScene(Scene& scene) {
         std::make_shared<const BasicMesh>(cubeBuffers, lampMaterial);
     PointLight lampLight = PointLight{.attenuation = pointAttenuation};
 
+    auto lampLightColor = Light{.color = white,
+                                .intensity = 1.0f,
+                                .on = true,
+                                .kind = lampLight,
+                                .castsShadows = true};
+
     entities.push_back(scene.create({
         .name = "Lamp 1",
         .pos = glm::vec3(0.0f, 2.0f, 0.0f),
         .scale = glm::vec3(0.1f),
         .meshRenderer = MeshRenderer{.parts = {lampMesh}},
-        .light = Light{.color = white,
-                       .intensity = 0.5f,
-                       .on = true,
-                       .kind = lampLight,
-                       .castsShadows = true},
+        .light = lampLightColor,
         .behaviours = {Pickable(0.05f)},
     }));
     entities.push_back(scene.create({
@@ -305,37 +368,25 @@ std::vector<EntityHandle> buildDemoScene(Scene& scene) {
         .pos = glm::vec3(-1.0f, -2.0f, -1.0f),
         .scale = glm::vec3(0.1f),
         .meshRenderer = MeshRenderer{.parts = {lampMesh}},
-        .light = Light{.color = white,
-                       .intensity = 0.5f,
-                       .on = true,
-                       .kind = lampLight,
-                       .castsShadows = true},
+        .light = lampLightColor,
         .behaviours = {Pickable(0.05f)},
     }));
-    entities.push_back(scene.create({
-        .name = "Lamp 3",
-        .pos = glm::vec3(1.0f, 0.0f, 1.0f),
-        .scale = glm::vec3(0.1f),
-        .meshRenderer = MeshRenderer{.parts = {lampMesh}},
-        .light = Light{.color = white,
-                       .intensity = 0.5f,
-                       .on = true,
-                       .kind = lampLight,
-                       .castsShadows = true},
-        .behaviours = {Pickable(0.05f)},
-    }));
-    entities.push_back(scene.create({
-        .name = "Lamp 4",
-        .pos = glm::vec3(0.0f, 2.0f, -2.5f),
-        .scale = glm::vec3(0.1f),
-        .meshRenderer = MeshRenderer{.parts = {lampMesh}},
-        .light = Light{.color = white,
-                       .intensity = 0.5f,
-                       .on = true,
-                       .kind = lampLight,
-                       .castsShadows = true},
-        .behaviours = {Pickable(0.05f)},
-    }));
+    // entities.push_back(scene.create({
+    //     .name = "Lamp 3",
+    //     .pos = glm::vec3(1.0f, 0.0f, 1.0f),
+    //     .scale = glm::vec3(0.1f),
+    //     .meshRenderer = MeshRenderer{.parts = {lampMesh}},
+    //     .light = lampLightColor,
+    //     .behaviours = {Pickable(0.05f)},
+    // }));
+    // entities.push_back(scene.create({
+    //     .name = "Lamp 4",
+    //     .pos = glm::vec3(0.0f, 2.0f, -2.5f),
+    //     .scale = glm::vec3(0.1f),
+    //     .meshRenderer = MeshRenderer{.parts = {lampMesh}},
+    //     .light = lampLightColor,
+    //     .behaviours = {Pickable(0.05f)},
+    // }));
 
     /// Rocks
 
@@ -392,8 +443,6 @@ std::vector<EntityHandle> buildDemoScene(Scene& scene) {
                             .heightScale = 0.02f,
                             .clipParallaxEdges = true,
                         })))}}}));
-
-    scene.skyboxes.push_back(buildSkybox());
 
     return entities;
 }

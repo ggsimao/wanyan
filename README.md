@@ -10,7 +10,7 @@ This is a learning project: the code favours clarity and experimentation over co
 
 **Rendering**
 
-- Blinn-Phong lighting with any mix of directional, point and spot lights (up to four of each), stored as radiance (color × intensity) with a global ambient term
+- Blinn-Phong lighting with any mix of directional, point and spot lights (up to four of each), stored as radiance (color × intensity), plus an ambient term supplied by the skies
 - Shadows for every light type, with hardware depth comparison and PCF: orthographic maps for directional lights, perspective maps for spotlights and cube maps for point lights, rendered in a single layered pass when the GPU supports it
 - Biases in world units (shadow-map texels) for point lights and spotlights, so they stay correct at any distance
 - Light fixtures excluded from their own light's shadows
@@ -19,15 +19,23 @@ This is a learning project: the code favours clarity and experimentation over co
 - Instanced drawing: one draw call per mesh and layer
 - Transparency, sorted back to front for each view
 - Stencil outlines that are drawn over whatever is behind the object but never over the object itself
-- A skybox, a post-processing pass (gamma, MSAA resolve, an edge-detection kernel) and a rear-view mirror drawn picture-in-picture
+- HDR rendering into floating-point targets, with a post-processing chain per view: MSAA resolve (with an optional edge-detection kernel), luminance metering, and tone mapping
+- Automatic exposure from the scene's log-average luminance (reduced on the GPU through a mipmap chain), adapting fully to bright scenes and only partly to dark ones, followed by ACES tone mapping and gamma correction
+- A rear-view mirror drawn picture-in-picture, rendered as its own view with its own exposure
 - Debug views: vertex normals and per-section frame timings (CPU and GPU)
+
+**Sky and time of day**
+
+- A sun on a latitude → hour → declination hierarchy: it traces the real daily path for the configured latitude, and the length of the day changes with the seasons
+- Sunlight colored by Rayleigh scattering through the atmosphere (Kasten–Young air mass), turning warm near the horizon
+- Skies as components, blended additively: a daytime sky whose brightness follows the sun's elevation, with a twilight glow, and a starry night sky that turns around the celestial pole
 
 **Scene**
 
 - Entities in a hierarchy, each with a transform (position, quaternion rotation, scale) whose world values are cached and updated on demand
 - Generational handles, so references to destroyed entities are detected instead of dangling
 - Structural changes (create, reparent, destroy) are deferred to the end of the frame, so behaviours can request them safely mid-update
-- Components: mesh renderers, lights and cameras
+- Components: mesh renderers, lights, cameras and skies
 - Behaviours (a `std::variant` of small scripts) with start and update hooks, driven by an input snapshot
 - Render layers and per-camera culling masks: a camera can hide its own body while other cameras still see it
 - Several cameras, switchable at runtime, each with its own flashlight
@@ -76,7 +84,8 @@ resources/
     ├── glowstone.png
     ├── window_diff.png, window_spec.png
     ├── wood_7.png, wood_7_normal.png, wood_7_depth.png
-    └── skybox/right.jpg, left.jpg, top.jpg, bottom.jpg, front.jpg, back.jpg
+    ├── skybox/right.jpg, left.jpg, top.jpg, bottom.jpg, front.jpg, back.jpg
+    └── starrysky/right.png, left.png, top.png, bottom.png, front.png, back.png
 ```
 
 ## Running
@@ -142,6 +151,7 @@ None of these are included in the repository.
 - **"Generic Asteroid Texture"** by Stormtown ([source](https://www.cgtrader.com/items/7394585/)), free under CGTrader's Royalty Free License.
 - **Wood:** [Planks 012](https://ambientcg.com/view?id=Planks012) from [ambientCG](https://ambientcg.com/), CC0. The depth map is its displacement map, inverted.
 - **Skybox, container, window and grass textures:** from [LearnOpenGL](https://learnopengl.com/) by Joey de Vries.
+- **Night sky:** made from [Sky 143](https://texturelabs.org/textures/sky_143/) by [Texturelabs](https://texturelabs.org/), free for commercial use.
 - **Glowstone texture:** from *Minecraft*, © Mojang Studios.
 
 ## License

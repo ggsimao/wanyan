@@ -12,8 +12,7 @@
 
 // The GPU side of an indexed mesh: a VAO, one vertex buffer per attribute
 // (so passes that read only positions, like shadows, fetch nothing else), and
-// an index buffer, set up once on construction. Shared by BasicMesh, Skybox
-// and Canvas.
+// an index buffer, set up once on construction. Shared by BasicMesh and Skybox
 class MeshBuffers {
   public:
     MeshBuffers(const std::vector<Vertex>& vertices,
